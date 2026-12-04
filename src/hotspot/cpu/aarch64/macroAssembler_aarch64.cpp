@@ -2206,7 +2206,7 @@ void MacroAssembler::profile_receiver_type(Register recv, Register mdp, int mdp_
   Register offset = rscratch2;
 
   Label L_loop_search_receiver, L_loop_search_empty;
-  Label L_restart, L_found_recv, L_found_empty, L_count_update;
+  Label L_restart, L_found_recv, L_found_empty, L_count_update, L_done;
 
   // The code here recognizes three major cases:
   //   A. Fastest: receiver found in the table
@@ -2291,12 +2291,10 @@ void MacroAssembler::profile_receiver_type(Register recv, Register mdp, int mdp_
 
   lea(rscratch2, Address(mdp, offset));
   cmpxchg_weak(/*addr*/ rscratch2, /*expected*/ zr, /*new*/ recv, Assembler::xword, memory_order_relaxed);
+  br(NE, L_restart);
 
-  // CAS success means the slot now has the receiver we want. CAS failure means
-  // something had claimed the slot concurrently: it can be the same receiver we want,
-  // or something else. Since this is a slow path, we can optimize for code density,
-  // and just restart the search from the beginning.
-  b(L_restart);
+  increment(Address(rscratch2, receiver_to_count_step), DataLayout::counter_increment);
+  b(L_done);
 
   // Found a receiver, convert its slot offset to corresponding count offset.
   bind(L_found_recv);
@@ -2306,6 +2304,7 @@ void MacroAssembler::profile_receiver_type(Register recv, Register mdp, int mdp_
   bind(L_count_update);
   inc(this, Address(mdp, offset), DataLayout::counter_increment);
 
+  bind(L_done);
   block_comment("} profile_receiver_type");
 }
 

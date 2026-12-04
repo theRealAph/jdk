@@ -1414,6 +1414,31 @@ static jlong get_counter(address md_base_address, int offset, BasicType type) {
   }
 }
 
+static void increment_mdo_for_receiver_type(MacroAssembler *C1_masm, Address dst, int32_t src) {
+  auto as_C1_masm = C1_masm->as_C1_MacroAssembler();
+  auto masm = [=]() { return as_C1_masm; };
+  __ block_comment("increment_mdo_for_receiver_type {");
+  if (ProfileCaptureRatio == 1) {
+    __ increment(dst, src);
+  } else {
+    Label nope;
+    int ratio_shift = exact_log2(ProfileCaptureRatio);
+    const char *reduce_type_ratio = getenv("APH_REDUCE_TYPE_RATIO");
+    reduce_type_ratio = reduce_type_ratio ? reduce_type_ratio : "";
+    if (strcmp(reduce_type_ratio, "sqrt") == 0) {
+      ratio_shift = (ratio_shift + 1) / 2; // round up
+    } else if (strcmp(reduce_type_ratio, "2") == 0) {
+      ratio_shift = 1;
+    }
+    __ ubfx(rscratch1, r_profile_rng, 32 - ratio_shift, ratio_shift);
+    __ cbnz(rscratch1, nope); {
+      __ increment(dst, src << ratio_shift);
+    } __ bind(nope);
+    __ step_random(r_profile_rng, rscratch2);
+  }
+  __ block_comment("} increment_mdo_for_receiver_type");
+}
+
 static void increment_mdo(MacroAssembler *C1_masm, Address dst, int32_t src,
                           address md_base_address) {
   intptr_t counter_contents = (ProfileCaptureRatio > 1
@@ -1459,7 +1484,7 @@ void LIR_Assembler::type_profile_helper(Register mdo,
                                         Register recv) {
   int mdp_offset = md->byte_offset_of_slot(data, in_ByteSize(0));
   if (ProfileCaptureRatio > 1) {
-    __ profile_receiver_type(recv, mdo, mdp_offset, &increment_mdo);
+    __ profile_receiver_type(recv, mdo, mdp_offset, &increment_mdo_for_receiver_type);
   } else {
     __ profile_receiver_type(recv, mdo, mdp_offset);
   }
