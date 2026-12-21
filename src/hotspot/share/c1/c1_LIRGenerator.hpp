@@ -412,6 +412,8 @@ class LIRGenerator: public InstructionVisitor, public BlockClosure {
   LIR_Opr safepoint_poll_register();
 
   void profile_branch(If* if_instr, If::Condition cond);
+  void profile_branch_before(If* if_instr, If::Condition cond);
+  void profile_branch_after(If* if_instr, If::Condition cond);
   void increment_event_counter_impl(CodeEmitInfo* info,
                                     ciMethod *method, LIR_Opr step, int frequency,
                                     int bci, bool backedge, bool notify);

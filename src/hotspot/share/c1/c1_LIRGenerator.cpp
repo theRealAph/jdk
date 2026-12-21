@@ -1017,6 +1017,62 @@ void LIRGenerator::profile_branch(If* if_instr, If::Condition cond) {
   }
 }
 
+void LIRGenerator::profile_branch_before(If* if_instr, If::Condition cond) {
+  if (if_instr->should_profile()) {
+    ciMethod* method = if_instr->profiled_method();
+    assert(method != nullptr, "method should be set if branch is profiled");
+    ciMethodData* md = method->method_data_or_null();
+    assert(md != nullptr, "Sanity");
+    ciProfileData* data = md->bci_to_data(if_instr->profiled_bci());
+    assert(data != nullptr, "must have profiling data");
+    assert(data->is_BranchData(), "need BranchData for two-way branches");
+    int taken_count_offset     = md->byte_offset_of_slot(data, BranchData::taken_offset());
+    int not_taken_count_offset = md->byte_offset_of_slot(data, BranchData::not_taken_offset());
+    if (if_instr->is_swapped()) {
+      int t = taken_count_offset;
+      taken_count_offset = not_taken_count_offset;
+      not_taken_count_offset = t;
+    }
+
+    LIR_Opr md_reg = new_register(T_METADATA);
+    LIR_Opr tmp = new_pointer_register();  // really an intptr_t counter
+    LIR_Opr step = new_register(T_INT);  // really an intptr_t counter
+
+    LIR_Opr data_offset_reg = new_pointer_register();
+    __ cmove(lir_cond(cond),
+             LIR_OprFact::intConst(0),
+             LIR_OprFact::intConst(1),
+             step, T_INT);
+
+    __ increment_counter(step, tmp, md_reg, md->constant_encoding(), not_taken_count_offset);
+  }
+}
+
+void LIRGenerator::profile_branch_after(If* if_instr, If::Condition cond) {
+  if (if_instr->should_profile()) {
+    ciMethod* method = if_instr->profiled_method();
+    assert(method != nullptr, "method should be set if branch is profiled");
+    ciMethodData* md = method->method_data_or_null();
+    assert(md != nullptr, "Sanity");
+    ciProfileData* data = md->bci_to_data(if_instr->profiled_bci());
+    assert(data != nullptr, "must have profiling data");
+    assert(data->is_BranchData(), "need BranchData for two-way branches");
+    int taken_count_offset     = md->byte_offset_of_slot(data, BranchData::taken_offset());
+    int not_taken_count_offset = md->byte_offset_of_slot(data, BranchData::not_taken_offset());
+    if (if_instr->is_swapped()) {
+      int t = taken_count_offset;
+      taken_count_offset = not_taken_count_offset;
+      not_taken_count_offset = t;
+    }
+
+    LIR_Opr md_reg = new_register(T_METADATA);
+    LIR_Opr tmp = new_pointer_register();  // really an intptr_t counter
+    LIR_Opr step = LIR_OprFact::intConst(DataLayout::counter_increment);
+
+    __ increment_counter(step, tmp, md_reg, md->constant_encoding(), taken_count_offset);
+  }
+}
+
 #endif // RANDOMIZED_PROFILE_CAPTURE
 
 

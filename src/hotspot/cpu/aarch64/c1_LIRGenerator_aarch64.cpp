@@ -1388,12 +1388,19 @@ void LIRGenerator::do_If(If* x) {
   }
 
   // Generate branch profiling. Profiling code doesn't kill flags.
-  profile_branch(x, cond);
+  if (getenv("APH_NEW_IF")) {
+    profile_branch_before(x, cond);
+  } else {
+    profile_branch(x, cond);
+  }
   move_to_phi(x->state());
   if (x->x()->type()->is_float_kind()) {
     __ branch(lir_cond(cond), x->tsux(), x->usux());
   } else {
     __ branch(lir_cond(cond), x->tsux());
+  }
+  if (getenv("APH_NEW_IF")) {
+    profile_branch_after(x, cond);
   }
   assert(x->default_sux() == x->fsux(), "wrong destination above");
   __ jump(x->default_sux());

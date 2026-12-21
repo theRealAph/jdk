@@ -203,7 +203,16 @@ public:
           break;
         } else {
           // nothing to do
-          assert(target == nullptr, "did not expect to relocate target for polling page load");
+          if (target) {
+            ttyLocker ttyl;
+            tty->print_cr("######################################################");
+            das((intptr_t)insn_addr, -20);
+            das((intptr_t)insn_addr, 20);
+            tty->print_cr("######################################################");
+            // disnm((intptr_t)insn_addr);
+          }
+          assert(target == nullptr, "did not expect to relocate target for polling page load"
+                 " at %p", insn_addr);
         }
         break;
       }
@@ -249,6 +258,7 @@ public:
     }
 
     T::verify(insn_addr, target);
+    // duh:
     return instructions * NativeInstruction::instruction_size;
   }
 };

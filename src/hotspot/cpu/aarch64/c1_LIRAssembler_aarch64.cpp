@@ -1451,17 +1451,7 @@ static void increment_mdo(MacroAssembler *C1_masm, Address dst, int32_t src,
   __ block_comment("increment_mdo {");
   if (ProfileCaptureRatio == 1) {
     __ increment(dst, src);
-  } else if (counter_contents != 0 || AggressiveProfileReduction) {
-    if (AggressiveProfileReduction) {
-      // Make sure the counter in memory is nonzero
-      Label nonzero;
-      __ block_comment("AggressiveProfileReduction");
-      __ ldr(rscratch1, dst);
-      __ cbz(rscratch1, nonzero);
-      __ mov(rscratch1, 1);
-      __ str(rscratch1, dst);
-      __ bind(nonzero);
-    }
+  } else if (counter_contents != 0) {
     Label nope;
     int ratio_shift = exact_log2(ProfileCaptureRatio);
     __ ubfx(rscratch1, r_profile_rng, 32 - ratio_shift, ratio_shift);
@@ -1479,11 +1469,24 @@ static void increment_mdo(MacroAssembler *C1_masm, Address dst, int32_t src) {
   increment_mdo(C1_masm, dst, src, /*const_mdo*/nullptr);
 }
 
+void LIR_Assembler::increment_mdo(LIR_Opr md_reg, LIR_Opr dest_reg, Metadata *mdo, int offset, int32_t step) {
+
+  __ block_comment("increment_mdo ZZ {");
+  increment_profile_ctr(LIR_OprFact::intConst(step),
+                        dest_reg,
+                        LIR_OprFact::illegalOpr,
+                        md_reg,
+                        LIR_OprFact::metadataConst(mdo),
+                        LIR_OprFact::intConst(offset),
+                        nullptr);
+  __ block_comment("} increment_mdo ZZ");
+}
+
 void LIR_Assembler::type_profile_helper(Register mdo,
                                         ciMethodData *md, ciProfileData *data,
                                         Register recv) {
   int mdp_offset = md->byte_offset_of_slot(data, in_ByteSize(0));
-  if (ProfileCaptureRatio > 1) {
+  if (ProfileCaptureRatio > 1 && AggressiveProfileReduction) {
     __ profile_receiver_type(recv, mdo, mdp_offset, &increment_mdo_for_receiver_type);
   } else {
     __ profile_receiver_type(recv, mdo, mdp_offset);
@@ -2929,11 +2932,8 @@ void LIR_Assembler::increment_profile_ctr(LIR_Opr step, LIR_Opr dest_opr, LIR_Op
       __ block_comment("counter is set");  break;
   }
 
-  // AggressiveProfileReduction controls what we do when a profile
-  // counter's value is unknown at code generation time. With
-  // AggressiveProfileReduction true we insert a runtime check
-  const bool do_decimate = ProfileCaptureRatio > 1
-    && (AggressiveProfileReduction || counter_contents > 0);
+  const bool do_decimate = ProfileCaptureRatio > 1 // && counter_contents > 0
+    ;
   ProfileStub *counter_stub = do_decimate ? new ProfileStub() : nullptr;
 
   auto lambda = [counter_stub, overflow_stub, freq_opr, dest_opr, dest, ratio_shift, step,
@@ -3105,7 +3105,7 @@ void LIR_Assembler::emit_profile_call(LIR_OpProfileCall* op) {
   assert(data != nullptr && data->is_CounterData(), "need CounterData for calls");
   assert(op->mdo()->is_single_cpu(),  "mdo must be allocated");
   Register mdo  = op->mdo()->as_register();
-  __ mov_metadata(mdo, md->constant_encoding());
+
   // Perform additional virtual call profiling for invokevirtual and
   // invokeinterface bytecodes
   if (op->should_profile_receiver_type()) {
@@ -3122,11 +3122,16 @@ void LIR_Assembler::emit_profile_call(LIR_OpProfileCall* op) {
       for (uint i = 0; i < VirtualCallData::row_limit(); i++) {
         ciKlass* receiver = vc_data->receiver(i);
         if (known_klass->equals(receiver)) {
-          Address data_addr
-            = __ form_address(tmp1, mdo,
-                           md->byte_offset_of_slot(data, VirtualCallData::receiver_count_offset(i)),
-                           LogBytesPerWord);
-          increment_mdo(_masm, data_addr, DataLayout::counter_increment);
+          // Address data_addr
+          // = __ form_address(tmp1, mdo,
+          //                md->byte_offset_of_slot(data, VirtualCallData::receiver_count_offset(i)),
+          //                LogBytesPerWord);
+          __ block_comment("increment_mdo HERE HERE");
+          increment_mdo(op->mdo(), op->tmp1(),
+                        md->constant_encoding(),
+                        md->byte_offset_of_slot(data, VirtualCallData::receiver_count_offset(i)),
+                        DataLayout::counter_increment);
+          // ::increment_mdo(_masm, data_addr, DataLayout::counter_increment);
           return;
         }
       }
@@ -3137,14 +3142,14 @@ void LIR_Assembler::emit_profile_call(LIR_OpProfileCall* op) {
       __ load_klass(recv, recv, rscratch1);
     }
 
+    __ mov_metadata(mdo, md->constant_encoding());
     type_profile_helper(mdo, md, data, recv);
   } else {
     // Static call
-    Address counter_addr
-      = __ form_address(tmp1, mdo,
-                        md->byte_offset_of_slot(data, CounterData::count_offset()),
-                        LogBytesPerWord);
-    increment_mdo(_masm, counter_addr, DataLayout::counter_increment, (address)md->constant_encoding());
+    increment_mdo(op->mdo(), op->tmp1(),
+                  md->constant_encoding(),
+                  md->byte_offset_of_slot(data, CounterData::count_offset()),
+                  DataLayout::counter_increment);
   }
 #ifndef PRODUCT
   if (CommentedAssembly) {
