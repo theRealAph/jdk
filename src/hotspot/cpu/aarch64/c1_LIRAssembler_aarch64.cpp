@@ -1486,7 +1486,7 @@ void LIR_Assembler::type_profile_helper(Register mdo,
                                         ciMethodData *md, ciProfileData *data,
                                         Register recv) {
   int mdp_offset = md->byte_offset_of_slot(data, in_ByteSize(0));
-  if (ProfileCaptureRatio > 1 /* && AggressiveProfileReduction */) {
+  if (ProfileCaptureRatio > 1 && AggressiveProfileReduction) {
     __ profile_receiver_type(recv, mdo, mdp_offset, &increment_mdo_for_receiver_type);
   } else {
     __ profile_receiver_type(recv, mdo, mdp_offset);
@@ -2936,7 +2936,7 @@ void LIR_Assembler::increment_profile_ctr(LIR_Opr step, LIR_Opr dest_opr, LIR_Op
   // counter's value is unknown at code generation time. With
   // AggressiveProfileReduction true we insert a runtime check
   const bool do_decimate = ProfileCaptureRatio > 1
-    && (AggressiveProfileReduction || counter_contents != 0);
+    && (AggressiveProfileReduction || counter_contents > 0);
   ProfileStub *counter_stub = do_decimate ? new ProfileStub() : nullptr;
 
   auto lambda = [counter_stub, overflow_stub, freq_opr, dest_opr, dest, ratio_shift, step,
